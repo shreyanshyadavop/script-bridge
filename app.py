@@ -2,12 +2,16 @@
 import html
 import os
 import threading
+import time
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
+from scriptbridge.accounts import UserStore
 from scriptbridge.cli import build_demo
 
 ENGINE = build_demo()
+STORE = UserStore()
 LOCK = threading.Lock()
 _counter = [0]
 
@@ -63,16 +67,28 @@ td{{padding:9px 10px;border-bottom:1px solid var(--line);font-variant-numeric:ta
 tr:last-child td{{border-bottom:0}}
 .grid{{display:grid;grid-template-columns:1fr;gap:16px}}
 footer{{max-width:880px;margin:0 auto;padding:0 24px 40px;color:var(--muted);font-size:13.5px;line-height:1.7}}
+.nav{{margin-left:auto;display:flex;align-items:center;gap:14px;font-size:14px}}
+.nav a{{color:var(--accent);text-decoration:none;font-weight:650}}
+.nav form{{margin:0}} .nav button{{padding:8px 16px;font-size:13.5px}}
+.who{{color:var(--muted)}}
+.stats{{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:14px;margin-bottom:18px}}
+.stat{{border:1px solid var(--line);border-radius:12px;padding:16px}}
+.stat b{{display:block;font-size:26px;letter-spacing:-.02em}}
+.stat span{{color:var(--muted);font-size:12.5px;text-transform:uppercase;letter-spacing:.06em}}
+.error{{background:#fde8e8;color:#8a1f1f;padding:12px 16px;border-radius:10px;margin-bottom:16px;font-size:14.5px}}
+.auth{{max-width:440px;margin:0 auto}}
+.alt{{color:var(--muted);font-size:14px;margin-top:16px}} .alt a{{color:var(--accent);font-weight:650;text-decoration:none}}
 @media(max-width:640px){{h1{{font-size:27px}}.ask-row{{flex-direction:column}}section{{padding:20px}}main{{padding:28px 16px 56px}}}}
 </style></head><body>
 <header><div class="bar"><div class="logo">Script<span>Bridge</span></div>
-<div class="tag">Hinglish questions · Hindi documents · verified citations</div></div></header>
+<div class="tag">Hinglish questions · Hindi documents · verified citations</div>{nav}</div></header>
 <main>
 <h1>Ask in Hinglish.<br>Get answers from Hindi text.</h1>
 <p class="lede">Type in Roman Hinglish, Devanagari, or English. Every answer is an exact
 sentence from a document, shown with its source — and when confidence is low,
 ScriptBridge says so instead of guessing.</p>
 
+{dashboard}
 <section>
 <h2>Ask a question</h2>
 <form method="post" action="/ask"><div class="ask-row">
@@ -104,10 +120,71 @@ questions — 89.3% Recall@1 for noisy Hinglish queries, against 25.3% for dense
 </body></html>"""
 
 
-def render(q="", result_html=""):
+def nav_html(user):
+    if user:
+        return (f'<div class="nav"><span class="who">{html.escape(user["name"])}</span>'
+                '<a href="/#dashboard">Dashboard</a>'
+                '<form method="post" action="/logout"><button type="submit">Log out</button></form></div>')
+    return '<div class="nav"><a href="/login">Log in</a><a href="/register">Register</a></div>'
+
+
+def dashboard_html(user):
+    if not user:
+        return ""
+    st = UserStore.stats(user)
+    last = time.strftime("%d %b %Y, %I:%M %p", time.localtime(st["last_active"])) if st["last_active"] else "—"
+    cards = "".join(
+        f'<div class="stat"><b>{value}</b><span>{label}</span></div>'
+        for value, label in [
+            (st["total_searches"], "Total searches"),
+            (st["answered"], "Answered"),
+            (st["abstained"], "Abstained"),
+            (f'{st["avg_confidence"]:.0%}', "Avg confidence"),
+            (st["documents_added"], "Documents added"),
+        ])
+    if st["recent"]:
+        rows = "".join(
+            "<tr><td>{}</td><td>{}</td><td>{:.0%}</td><td>{}</td></tr>".format(
+                html.escape(h["query"]),
+                time.strftime("%d %b, %I:%M %p", time.localtime(h["at"])),
+                h["confidence"],
+                '<span class="badge no">abstained</span>' if h["abstained"]
+                else '<span class="badge ok">answered</span>')
+            for h in st["recent"])
+        recent = ("<table><tr><th>Search</th><th>When</th><th>Confidence</th><th>Result</th></tr>"
+                  + rows + "</table>")
+    else:
+        recent = '<p class="meta">No searches yet. Ask your first question below.</p>'
+    return (f'<section id="dashboard"><h2>Your dashboard</h2><div class="stats">{cards}</div>'
+            f'<p class="meta">Last active: {last}</p>'
+            f'<h2 style="margin-top:22px">Recent searches</h2>{recent}</section>')
+
+
+def auth_page(mode, error=""):
+    is_register = mode == "register"
+    title = "Create your account" if is_register else "Welcome back"
+    name_field = ('<div><label for="name">Name</label>'
+                  '<input id="name" name="name" required autofocus></div>') if is_register else ""
+    err = f'<div class="error">{html.escape(error)}</div>' if error else ""
+    alt = ('Already have an account? <a href="/login">Log in</a>' if is_register
+           else 'New here? <a href="/register">Create an account</a>')
+    body = f"""<section class="auth"><h2>{title}</h2>{err}
+<form method="post" action="/{mode}"><div class="grid">{name_field}
+<div><label for="email">Email</label>
+<input id="email" name="email" type="email" required{'' if is_register else ' autofocus'}></div>
+<div><label for="password">Password</label>
+<input id="password" name="password" type="password" required minlength="6"></div>
+<div><button type="submit">{'Register' if is_register else 'Log in'}</button></div>
+</div></form><p class="alt">{alt}</p></section>"""
+    return PAGE.format(q="", result=body, doc_count=0, nav=nav_html(None), dashboard="")
+
+
+
+def render(q="", result_html="", user=None):
     with LOCK:
         count = len(ENGINE.chunks)
-    return PAGE.format(q=html.escape(q, quote=True), result=result_html, doc_count=count)
+    return PAGE.format(q=html.escape(q, quote=True), result=result_html, doc_count=count,
+                       nav=nav_html(user), dashboard=dashboard_html(user))
 
 
 def result_html(result):
@@ -139,44 +216,82 @@ def result_html(result):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def _send(self, body):
+    def _send(self, body, status=200, cookie=None, location=None):
         data = body.encode("utf-8")
-        self.send_response(200)
+        self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
+        if cookie is not None:
+            self.send_header("Set-Cookie", cookie)
+        if location:
+            self.send_header("Location", location)
         self.end_headers()
         self.wfile.write(data)
 
+    def _token(self):
+        cookie = SimpleCookie(self.headers.get("Cookie", ""))
+        morsel = cookie.get("session")
+        return morsel.value if morsel else None
+
+    def _user(self):
+        return STORE.user_for_token(self._token())
+
+    @staticmethod
+    def _cookie(token):
+        return f"session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={7 * 24 * 3600}"
+
     def do_GET(self):
-        self._send(render())
+        if self.path in ("/login", "/register"):
+            if self._user():
+                return self._send("", 302, location="/")
+            return self._send(auth_page(self.path[1:]))
+        self._send(render(user=self._user()))
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length", 0))
         form = parse_qs(self.rfile.read(length).decode("utf-8"))
+        field = lambda name: form.get(name, [""])[0].strip()
+        if self.path == "/register":
+            token, error = STORE.register(field("name"), field("email"), field("password"))
+            if error:
+                return self._send(auth_page("register", error), 400)
+            return self._send("", 302, cookie=self._cookie(token), location="/")
+        if self.path == "/login":
+            token, error = STORE.login(field("email"), field("password"))
+            if error:
+                return self._send(auth_page("login", error), 401)
+            return self._send("", 302, cookie=self._cookie(token), location="/")
+        if self.path == "/logout":
+            STORE.logout(self._token())
+            return self._send("", 302, cookie="session=; Path=/; HttpOnly; Max-Age=0", location="/")
+        user = self._user()
+        if self.path in ("/ask", "/add") and not user:
+            return self._send("", 302, location="/login")
         if self.path == "/ask":
-            q = form.get("q", [""])[0].strip()
+            q = field("q")
             with LOCK:
                 result = ENGINE.answer(q) if q else None
-            self._send(render(q, result_html(result) if result else ""))
+            if result:
+                STORE.record_search(user["email"], q, result["confidence"], result["abstained"])
+            self._send(render(q, result_html(result) if result else "", user=self._user()))
         elif self.path == "/add":
-            title = form.get("title", [""])[0].strip()
-            text = form.get("text", [""])[0].strip()
+            title, text = field("title"), field("text")
             note = ""
             if title and text:
                 with LOCK:
                     _counter[0] += 1
                     ENGINE.add_document(f"user{_counter[0]}", title, text)
+                STORE.record_document(user["email"])
                 note = ('<section><h2>Document added</h2>'
                         '<p class="answer" style="font-size:18px">Indexed and ready.</p>'
                         '<p class="meta">Ask a question about it above — in Hinglish, '
                         "Devanagari, or English.</p></section>")
-            self._send(render("", note))
+            self._send(render("", note, user=self._user()))
         else:
             self.send_error(404)
 
     def log_message(self, *args):
         pass
-
 
 def main():
     port = int(os.environ.get("PORT", "8000"))

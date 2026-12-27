@@ -24,6 +24,11 @@ retrieval layer instead of hoping the embedding model will.
    with document/chunk citation.
 6. **Abstention** — below 45% confidence the system says the information
    is not available instead of hallucinating.
+7. **Accounts + dashboard** — asking requires login. Passwords are stored
+   as PBKDF2-HMAC-SHA256 hashes with per-user salts, sessions are
+   HttpOnly cookies, and every search is recorded per user. After login
+   the dashboard shows total searches, answered vs abstained, average
+   confidence, documents added, last active time, and recent searches.
 
 ## Research behind it
 
@@ -96,3 +101,8 @@ print(result["answer"], result["citation"])
 - Answers are extractive sentences, not LLM-generated prose. Every answer can be checked word for word against the source.
 - The TF-IDF channel stands in for a dense embedding model so the project
   runs anywhere; swapping in BGE-M3 is the natural next step.
+- Accounts, sessions and search history live in a local JSON file
+  (`data.json`). On Render's free tier the filesystem is ephemeral, so
+  accounts and history reset on redeploy or restart. A real deployment
+  needs a database (for example Render Postgres) behind the same store
+  interface.
