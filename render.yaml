@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: script-bridge
+    runtime: python
+    plan: free
+    buildCommand: ""
+    startCommand: python app.py

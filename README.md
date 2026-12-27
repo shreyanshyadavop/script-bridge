@@ -45,6 +45,14 @@ was best/tied-best, so the gate stays simple.
 
 No dependencies — Python 3.9+ standard library only.
 
+Web UI:
+
+```bash
+python3 app.py          # http://localhost:8000
+```
+
+CLI:
+
 ```bash
 python3 main.py
 # > Bharat ki rajdhani kya hai?
@@ -53,6 +61,20 @@ python3 main.py
 
 python3 -m unittest discover -s tests
 ```
+
+## Deploy on Render
+
+1. Render dashboard → **New → Web Service**
+2. Connect the GitHub repository `script-bridge`, branch `main`
+3. Runtime: **Python 3**
+4. Build command: *(leave empty — no dependencies)*
+5. Start command: `python app.py`
+6. Instance type: **Free**, then **Create Web Service**
+
+`render.yaml` in this repo carries the same settings, so a Blueprint
+deploy also works. The app reads the `PORT` environment variable Render
+provides. On the free tier the service sleeps when idle; the first
+request after a while takes a few seconds to wake it.
 
 ## Use as a library
 
