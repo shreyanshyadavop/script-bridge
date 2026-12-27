@@ -176,7 +176,12 @@ def auth_page(mode, error=""):
 <input id="password" name="password" type="password" required minlength="6"></div>
 <div><button type="submit">{'Register' if is_register else 'Log in'}</button></div>
 </div></form><p class="alt">{alt}</p></section>"""
-    return PAGE.format(q="", result=body, doc_count=0, nav=nav_html(None), dashboard="")
+    # Standalone auth page: guests must not see the ask/add/dashboard UI at all.
+    head = PAGE.split("<main>")[0].format(nav="")
+    return (head + "<main>"
+            '<h1>Ask in Hinglish.<br>Get answers from Hindi text.</h1>'
+            '<p class="lede">Log in to ask questions, add documents, and see your search history.</p>'
+            + body + "</main></body></html>")
 
 
 
@@ -241,11 +246,17 @@ class Handler(BaseHTTPRequestHandler):
         return f"session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={7 * 24 * 3600}"
 
     def do_GET(self):
-        if self.path in ("/login", "/register"):
-            if self._user():
+        path = self.path.split("?", 1)[0].split("#", 1)[0]
+        user = self._user()
+        if path in ("/login", "/register"):
+            if user:
                 return self._send("", 302, location="/")
-            return self._send(auth_page(self.path[1:]))
-        self._send(render(user=self._user()))
+            return self._send(auth_page(path[1:]))
+        if not user:
+            return self._send("", 302, location="/login")
+        if path not in ("/", "/index.html"):
+            return self.send_error(404)
+        self._send(render(user=user))
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length", 0))
@@ -263,7 +274,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send("", 302, cookie=self._cookie(token), location="/")
         if self.path == "/logout":
             STORE.logout(self._token())
-            return self._send("", 302, cookie="session=; Path=/; HttpOnly; Max-Age=0", location="/")
+            return self._send("", 302, cookie="session=; Path=/; HttpOnly; Max-Age=0", location="/login")
         user = self._user()
         if self.path in ("/ask", "/add") and not user:
             return self._send("", 302, location="/login")
