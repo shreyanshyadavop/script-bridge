@@ -47,6 +47,32 @@ class TestRetrieval(unittest.TestCase):
     def test_empty_engine_abstains(self):
         self.assertTrue(ScriptBridge().answer("kuch bhi")["abstained"])
 
+    def test_tfidf_channel_matches_hinglish_variants(self):
+        # TF-IDF must use phonetic-normalized tokens: a spelling-variant query
+        # gets a non-zero cosine, not just a BM25 hit.
+        engine = ScriptBridge()
+        engine.add_document("x", "छुट्टी", "मुझे कल छुट्टी चाहिए।")
+        ranked = engine.search("chuti chahiye")
+        self.assertGreater(ranked[0]["cosine"], 0)
+
+    def test_owner_isolation(self):
+        engine = build_demo()  # shared sample corpus
+        engine.add_document("mine", "गुप्त नोट", "मेरा गुप्त कोड शब्द ज़ेबरा है।",
+                            owner="a@example.com")
+        mine = engine.answer("gupt code shabd kya hai?", owner="a@example.com")
+        self.assertFalse(mine["abstained"])
+        self.assertIn("ज़ेबरा", mine["answer"])
+        theirs = engine.answer("gupt code shabd kya hai?", owner="b@example.com")
+        self.assertNotIn("ज़ेबरा", theirs["answer"] or "")
+        self.assertTrue(all(r["chunk"].owner != "a@example.com"
+                            for r in theirs["ranked"]))
+        # Sample corpus stays visible to every owner.
+        sample = engine.answer("Bharat ki rajdhani kya hai?", owner="b@example.com")
+        self.assertIn("दिल्ली", sample["answer"])
+        self.assertEqual(engine.document_count("a@example.com"), 1)
+        self.assertLess(engine.visible_chunk_count("b@example.com"),
+                        engine.visible_chunk_count("a@example.com"))
+
     def test_add_document(self):
         engine = ScriptBridge()
         count = engine.add_document("x", "परीक्षण", "यह एक परीक्षण दस्तावेज़ है।")

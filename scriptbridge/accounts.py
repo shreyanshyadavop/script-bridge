@@ -13,6 +13,10 @@ import threading
 import time
 
 ITERATIONS = 210_000
+MIN_PASSWORD_LENGTH = 8
+MAX_PASSWORD_LENGTH = 128
+MAX_NAME_LENGTH = 100
+MAX_EMAIL_LENGTH = 254
 SESSION_TTL = 7 * 24 * 3600
 
 
@@ -51,8 +55,11 @@ class UserStore:
 
     def register(self, name, email, password):
         name, email = name.strip(), self._key(email)
-        if not name or "@" not in email or len(password) < 6:
-            return None, "Enter your name, a valid email, and a password of at least 6 characters."
+        if (not name or len(name) > MAX_NAME_LENGTH or "@" not in email
+                or len(email) > MAX_EMAIL_LENGTH
+                or not MIN_PASSWORD_LENGTH <= len(password) <= MAX_PASSWORD_LENGTH):
+            return None, ("Enter your name, a valid email, and a password of "
+                          f"{MIN_PASSWORD_LENGTH}–{MAX_PASSWORD_LENGTH} characters.")
         with self.lock:
             if email in self.data["users"]:
                 return None, "An account with this email already exists. Log in instead."
@@ -71,7 +78,12 @@ class UserStore:
         email = self._key(email)
         with self.lock:
             user = self.data["users"].get(email)
-            if not user or not hmac.compare_digest(
+            if not user:
+                # Hash anyway so response time does not reveal whether the
+                # account exists.
+                _hash(password[:MAX_PASSWORD_LENGTH], "00" * 16)
+                return None, "Email or password is incorrect."
+            if len(password) > MAX_PASSWORD_LENGTH or not hmac.compare_digest(
                     _hash(password, user["salt"]), user["password_hash"]):
                 return None, "Email or password is incorrect."
             user["last_active"] = time.time()

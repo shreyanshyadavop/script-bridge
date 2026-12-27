@@ -15,20 +15,36 @@ retrieval layer instead of hoping the embedding model will.
    interchangeably are collapsed to one form: `aa→a`, `ee→i`, `oo→u`,
    `ph→f`, `v↔w`, `z→j`, doubled letters, medial/final schwa deletion.
    `chhutti`, `chutti` and `chuti` become the same token.
-3. **Hybrid retrieval** — phonetic BM25 (lexical) + TF-IDF cosine
-   (dense-style) over plain tokens.
-4. **Logistic-style fusion** — a gate that lets the phonetic channel
-   dominate for Roman queries, mirroring the research finding below.
+3. **Hybrid retrieval** — phonetic BM25 (lexical) + TF-IDF cosine, both over
+   the same phonetic-normalized tokens, so Hinglish spelling variants match
+   in both channels. (TF-IDF over plain tokens could not match variants
+   against transliterated Devanagari and silently disabled half the hybrid.)
+4. **Hand-set fusion** — a logistic-*shaped* score,
+   `sigmoid(-2.6 + 3.2·BM25_norm + 1.6·TF-IDF_cosine + 2.4·token_overlap)`.
+   These weights are hand-chosen, **not** the trained logistic-regression
+   coefficients from the research below and not fitted on XQuAD; they only
+   encode the qualitative finding that the phonetic channel should dominate
+   for Roman queries. The research fusion numbers therefore do not describe
+   this shipped scorer exactly.
 5. **Citation-verified answer** — the answer is an exact sentence from the
    top chunk, checked verbatim against the source before it is shown,
    with document/chunk citation.
 6. **Abstention** — below 45% confidence the system says the information
    is not available instead of hallucinating.
-7. **Accounts + dashboard** — asking requires login. Passwords are stored
-   as PBKDF2-HMAC-SHA256 hashes with per-user salts, sessions are
-   HttpOnly cookies, and every search is recorded per user. After login
-   the dashboard shows total searches, answered vs abstained, average
-   confidence, documents added, last active time, and recent searches.
+7. **Accounts + dashboard** — guests see a login-required landing page with
+   no usable ask form; login and registration are separate standalone pages
+   (`/login`, `/register`), never forms embedded in the homepage. Passwords
+   (minimum 8 characters) are stored as PBKDF2-HMAC-SHA256 hashes with
+   per-user salts, sessions are HttpOnly `SameSite=Lax` cookies (`Secure`
+   when served over HTTPS), failed logins are rate-limited, and every search
+   is recorded per user. After login the dashboard shows total searches,
+   answered vs abstained, average confidence, documents added, last active
+   time, and recent searches.
+8. **Private documents** — a document you add is searchable only by your own
+   account, on top of the shared sample corpus; other users cannot retrieve
+   it, and ranking statistics are computed over the visible subset only.
+   Limits: 20 documents per account, 20,000 characters each, 512 KiB request
+   body cap. User documents live in memory and reset on server restart.
 
 ## Research behind it
 
@@ -44,7 +60,10 @@ synthetic noisy-Hinglish queries, BGE-M3 embeddings:
 
 Six classifiers were compared as the fusion gate (Logistic Regression,
 Random Forest, XGBoost, SVM, MLP, GaussianNB); plain logistic regression
-was best/tied-best, so the gate stays simple.
+was best/tied-best in that experiment. Note the shipped app does **not** use
+those trained coefficients — it uses the hand-set weights in step 4 above,
+so the 90.0% fusion figure is a research result, not a measured score of
+this exact code.
 
 ## Run it
 
@@ -100,7 +119,13 @@ print(result["answer"], result["citation"])
   approximate. It is built for retrieval matching, not publication text.
 - Answers are extractive sentences, not LLM-generated prose. Every answer can be checked word for word against the source.
 - The TF-IDF channel stands in for a dense embedding model so the project
-  runs anywhere; swapping in BGE-M3 is the natural next step.
+  runs anywhere; swapping in BGE-M3 is the natural next step. It is lexical,
+  not semantic — it only matches (phonetically normalized) tokens.
+- Fusion weights are hand-set, not trained or validated on held-out data;
+  the 45% abstention floor is likewise a chosen threshold, so the confidence
+  percentage is a ranking score, not a calibrated probability.
+- User-added documents are in-memory only (per-account private, capped as
+  above) and are lost on restart/redeploy.
 - Accounts, sessions and search history live in a local JSON file
   (`data.json`). On Render's free tier the filesystem is ephemeral, so
   accounts and history reset on redeploy or restart. A real deployment
