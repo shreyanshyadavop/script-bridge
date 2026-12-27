@@ -1,6 +1,6 @@
 # ScriptBridge RAG
 
-**Ask Devanagari Hindi documents in Roman Hinglish — and get citation-verified answers, or an honest "I don't know".**
+Ask questions in Roman Hinglish over Devanagari Hindi documents. Answers come with a verified citation, or the system abstains.
 
 Most RAG systems break when the user types Hindi in Roman script
 ("Bharat ki rajdhani kya hai?") against Devanagari documents. Dense
@@ -65,13 +65,12 @@ result = engine.answer("Bharat ki rajdhani kya hai?")
 print(result["answer"], result["citation"])
 ```
 
-## Limitations (honest)
+## Limitations
 
 - The Hinglish queries in the research are synthetic (generated noise over
   transliteration), not yet validated on natural human Hinglish.
 - The transliterator is simplified; conjuncts and some matras are
   approximate. It is built for retrieval matching, not publication text.
-- Answers are extractive sentences, not LLM-generated prose. That is a
-  deliberate trade: every answer is verbatim-verifiable.
+- Answers are extractive sentences, not LLM-generated prose. Every answer can be checked word for word against the source.
 - The TF-IDF channel stands in for a dense embedding model so the project
   runs anywhere; swapping in BGE-M3 is the natural next step.
