@@ -1,18 +1,13 @@
-<div align="center">
 
 # ScriptBridge RAG
 
-**Ask in Roman Hinglish. Get citation-verified answers from Devanagari Hindi documents — or an honest abstention.**
+Ask in Roman Hinglish, get citation-verified answers from Devanagari Hindi documents, or an abstention when confidence is low.
 
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-Render-46E3B7?style=for-the-badge)](https://script-bridge.onrender.com)
-[![Python](https://img.shields.io/badge/Python-3.9%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org)
-[![Postgres](https://img.shields.io/badge/Postgres-Supabase-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white)](https://supabase.com)
-[![Tests](https://img.shields.io/badge/tests-28%20passing-brightgreen?style=for-the-badge)](#run-it)
 
 **Live:** https://script-bridge.onrender.com
 <br><sub>Free tier — the first request after idle takes a few seconds to wake the service. Login required.</sub>
 
-</div>
 
 Ask questions in Roman Hinglish over Devanagari Hindi documents. Answers come with a verified citation, or the system abstains.
 
