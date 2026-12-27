@@ -1,0 +1,1 @@
+# No third-party dependencies. ScriptBridge uses only the Python standard library.
