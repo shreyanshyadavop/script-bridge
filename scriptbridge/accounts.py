@@ -1,8 +1,10 @@
 """User accounts, sessions and search history for the web UI.
 
-Standard library only. Passwords are stored as PBKDF2-HMAC-SHA256 hashes
-with a per-user salt. State lives in one JSON file; on Render's free tier
-that file resets on redeploy/restart, which the README states plainly.
+Passwords are stored as PBKDF2-HMAC-SHA256 hashes with a per-user salt.
+Storage: if DATABASE_URL is set (e.g. Supabase Postgres), state lives in
+one JSONB row (scriptbridge_state) and survives Render restarts/redeploys.
+Without it, state is a local JSON file — fine for local dev, ephemeral on
+Render's free tier. The in-memory shape is the same either way.
 """
 import hashlib
 import hmac
@@ -27,14 +29,20 @@ def _hash(password, salt):
 
 
 class UserStore:
-    def __init__(self, path=None):
+    def __init__(self, path=None, database_url=None):
         self.path = path or os.environ.get(
             "SCRIPTBRIDGE_DATA",
             os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data.json"),
         )
         self.lock = threading.Lock()
         self.data = {"users": {}, "sessions": {}}
-        if os.path.exists(self.path):
+        self.storage = "json"
+        self._conn = None
+        url = database_url if database_url is not None else os.environ.get("DATABASE_URL")
+        # An explicit path (tests, local dev) always means the JSON file.
+        if url and path is None:
+            self._init_postgres(url)
+        elif os.path.exists(self.path):
             try:
                 with open(self.path, encoding="utf-8") as fh:
                     loaded = json.load(fh)
@@ -43,7 +51,33 @@ class UserStore:
             except (OSError, ValueError):
                 pass
 
+    def _init_postgres(self, url):
+        import psycopg  # only needed when DATABASE_URL is set
+
+        # Supabase requires TLS; its pooler URL may not carry sslmode.
+        if "supabase" in url and "sslmode" not in url:
+            url += ("&" if "?" in url else "?") + "sslmode=require"
+        self._conn = psycopg.connect(url, autocommit=True)
+        with self._conn.cursor() as cur:
+            cur.execute(
+                "CREATE TABLE IF NOT EXISTS scriptbridge_state "
+                "(id int PRIMARY KEY, data jsonb NOT NULL)"
+            )
+            cur.execute("SELECT data FROM scriptbridge_state WHERE id = 1")
+            row = cur.fetchone()
+        if row and isinstance(row[0], dict):
+            self.data.update(row[0])
+        self.storage = "postgres"
+
     def _save(self):
+        if self._conn is not None:
+            with self._conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO scriptbridge_state (id, data) VALUES (1, %s::jsonb) "
+                    "ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data",
+                    (json.dumps(self.data, ensure_ascii=False),),
+                )
+            return
         tmp = self.path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(self.data, fh, ensure_ascii=False)

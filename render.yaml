@@ -5,3 +5,9 @@ services:
     plan: free
     buildCommand: pip install -r requirements.txt
     startCommand: python app.py
+    envVars:
+      # Set DATABASE_URL (Supabase Postgres connection string) in the
+      # Render dashboard; without it accounts/history reset on restart.
+      # Never commit the real value.
+      - key: DATABASE_URL
+        sync: false

@@ -67,7 +67,10 @@ this exact code.
 
 ## Run it
 
-No dependencies — Python 3.9+ standard library only.
+Python 3.9+. The retrieval core is standard library only; the one
+dependency (`psycopg`, in `requirements.txt`) is used only for Postgres
+storage when `DATABASE_URL` is set. Without it, `python3 app.py` still
+runs with local JSON storage.
 
 Web UI:
 
@@ -126,8 +129,11 @@ print(result["answer"], result["citation"])
   percentage is a ranking score, not a calibrated probability.
 - User-added documents are in-memory only (per-account private, capped as
   above) and are lost on restart/redeploy.
-- Accounts, sessions and search history live in a local JSON file
-  (`data.json`). On Render's free tier the filesystem is ephemeral, so
-  accounts and history reset on redeploy or restart. A real deployment
-  needs a database (for example Render Postgres) behind the same store
-  interface.
+- Accounts, sessions and search history live in Postgres when
+  `DATABASE_URL` is set (e.g. Supabase; one JSONB row,
+  `scriptbridge_state`), so they survive restarts/redeploys. Without it
+  they fall back to a local JSON file (`data.json`), which resets on
+  Render's free tier. On Render: service → **Environment** → add
+  `DATABASE_URL` with the database connection string (the same database
+  can be shared with other apps; only the `scriptbridge_state` table is
+  used). Never commit the connection string to Git.
