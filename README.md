@@ -1,4 +1,18 @@
+<div align="center">
+
 # ScriptBridge RAG
+
+**Ask in Roman Hinglish. Get citation-verified answers from Devanagari Hindi documents — or an honest abstention.**
+
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Render-46E3B7?style=for-the-badge)](https://script-bridge.onrender.com)
+[![Python](https://img.shields.io/badge/Python-3.9%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org)
+[![Postgres](https://img.shields.io/badge/Postgres-Supabase-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white)](https://supabase.com)
+[![Tests](https://img.shields.io/badge/tests-28%20passing-brightgreen?style=for-the-badge)](#run-it)
+
+**Live:** https://script-bridge.onrender.com
+<br><sub>Free tier — the first request after idle takes a few seconds to wake the service. Login required.</sub>
+
+</div>
 
 Ask questions in Roman Hinglish over Devanagari Hindi documents. Answers come with a verified citation, or the system abstains.
 
@@ -6,6 +20,32 @@ Most RAG systems break when the user types Hindi in Roman script
 ("Bharat ki rajdhani kya hai?") against Devanagari documents. Dense
 embeddings lose most of the signal across scripts. ScriptBridge fixes the
 retrieval layer instead of hoping the embedding model will.
+
+## At a glance
+
+| Area | What it does |
+|---|---|
+| Query scripts | Roman Hinglish, Devanagari and English over Devanagari documents |
+| Retrieval | Phonetic BM25 + TF-IDF cosine over phonetic-normalized tokens |
+| Fusion | Hand-set logistic-shaped score (not trained coefficients — see below) |
+| Answer | Exact sentence from source, verbatim-verified, with citation |
+| Abstention | Below 45% confidence it says information is not available |
+| Accounts | Login-gated app, per-user history/dashboard, private documents |
+| Storage | Postgres JSONB row via `DATABASE_URL`, JSON file fallback |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U[User: Hinglish / Devanagari / English] -->|login required| W[app.py<br/>stdlib http.server]
+    W --> C[scriptbridge/core.py<br/>transliterate + phonetic normalize]
+    C --> R[Phonetic BM25 + TF-IDF<br/>hand-set fusion]
+    R --> V{Confidence >= 45%?}
+    V -->|yes| A[Verbatim sentence + citation]
+    V -->|no| X[Abstain: information not available]
+    W -->|DATABASE_URL set| DB[(Postgres / Supabase<br/>scriptbridge_state JSONB row)]
+    W -->|no DATABASE_URL| J[(data.json fallback)]
+```
 
 ## How it works
 
@@ -94,7 +134,7 @@ python3 -m unittest discover -s tests
 1. Render dashboard → **New → Web Service**
 2. Connect the GitHub repository `script-bridge`, branch `main`
 3. Runtime: **Python 3**
-4. Build command: *(leave empty — no dependencies)*
+4. Build command: `pip install -r requirements.txt`
 5. Start command: `python app.py`
 6. Instance type: **Free**, then **Create Web Service**
 
@@ -137,3 +177,43 @@ print(result["answer"], result["citation"])
   `DATABASE_URL` with the database connection string (the same database
   can be shared with other apps; only the `scriptbridge_state` table is
   used). Never commit the connection string to Git.
+
+## Project structure
+
+```
+scriptbridge/core.py      Transliteration, phonetic normalization, BM25 + TF-IDF, fusion, abstention
+scriptbridge/accounts.py  Accounts, sessions, search history (Postgres/JSON storage)
+scriptbridge/cli.py       Command-line demo
+app.py                    Web UI (Python stdlib http.server): login gate, ask, dashboard, about
+main.py                   CLI entry point
+tests/                    unittest suite (core, accounts, web gate)
+render.yaml               Render Blueprint (build, start, DATABASE_URL placeholder)
+requirements.txt          psycopg — only needed for Postgres storage
+```
+
+## Routes
+
+| Route | Access | Purpose |
+|---|---|---|
+| `/login`, `/register` | Guest | Standalone auth pages; guests cannot reach the app |
+| `/` | Logged in | Ask a question (Hinglish / Devanagari / English), add a private document |
+| `/about` | Logged in | Plain-language explanation of what the system does |
+| `/ask`, `/add` | Logged in (POST) | Answer with verified citation or abstention / add private document |
+| `/logout` | Logged in | End session, back to `/login` |
+
+## Environment variables
+
+| Variable | Required | Notes |
+|---|---|---|
+| `DATABASE_URL` | For persistence | Postgres connection string (e.g. Supabase transaction pooler URI). Replace `[YOUR-PASSWORD]` **including the brackets** with the database password; URL-encode special characters (`@ # / ?`) in the password or the URL will be invalid. Never commit it. |
+| `PORT` | No | Set by Render; defaults to 8000 locally. |
+
+## Troubleshooting
+
+- **`ModuleNotFoundError: psycopg`** — dependencies were not installed.
+  Build command must be `pip install -r requirements.txt` (not empty).
+- **Accounts/history reset after redeploy** — `DATABASE_URL` is not set,
+  so the local JSON fallback was used.
+- **Invalid database URL / connection fails** — leftover
+  `[YOUR-PASSWORD]` brackets or unencoded special characters in the
+  password inside `DATABASE_URL`.
